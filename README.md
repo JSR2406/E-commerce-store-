@@ -37,3 +37,16 @@ Full-stack e-commerce scaffold built from the course brief and lesson notes.
 - Use [`render.yaml`](./render.yaml) for the backend API service on Render.
 - Set `MONGODB_URI` in the Render dashboard during Blueprint creation.
 - The frontend is configured to use `https://apparel-artisan-api.onrender.com/api` by default, and you can override it with `VITE_API_BASE_URL` for local or alternate deployments.
+
+## Engineering review
+
+| Implementation area | Code or documentation |
+| --- | --- |
+| React storefront | [`client`](client) |
+| Express/MongoDB service | [`server`](server) |
+| Course and asset acknowledgements | [`ATTRIBUTIONS.md`](ATTRIBUTIONS.md) |
+| Deployment configuration | [`render.yaml`](render.yaml) |
+
+Review product, cart and order contracts with sample data. Retain course attribution; avoid real payments or customer data in tests.
+
+For code review, open a scoped [issue](https://github.com/JSR2406/E-commerce-store-/issues) or [pull request](https://github.com/JSR2406/E-commerce-store-/pulls) with a reproducible case and the relevant verification result.

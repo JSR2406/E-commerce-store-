@@ -16,6 +16,8 @@ const productSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 0,
+      max: 1000000,
+      validate: (price) => Number.isFinite(price) && Math.abs(price * 100 - Math.round(price * 100)) <= 0.000001,
     },
     imageUrl: {
       type: String,
@@ -31,6 +33,8 @@ const productSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 0,
+      max: 1000000,
+      validate: Number.isSafeInteger,
       default: 0,
     },
     artist: {

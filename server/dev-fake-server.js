@@ -1,9 +1,9 @@
-require("dotenv").config();
+if (process.env.ENABLE_SYNTHETIC_STORE !== "true") throw new Error("Synthetic store is disabled");
 const crypto = require("node:crypto");
 const jwt = require("jsonwebtoken");
 const path = require("node:path");
 
-process.env.JWT_SECRET = process.env.JWT_SECRET || "dev-secret";
+process.env.JWT_SECRET = crypto.randomBytes(32).toString("hex");
 process.env.CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 
 const store = {
@@ -20,7 +20,7 @@ const resetStore = () => {
   store.orders = [];
 };
 
-const createId = () => crypto.randomUUID();
+const createId = () => crypto.randomBytes(12).toString("hex");
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 const attachUserMethods = (user) => {
@@ -311,6 +311,6 @@ createUserRecord({
 const app = require("./app");
 const port = process.env.PORT || 5000;
 
-app.listen(port, () => {
+app.listen(port, "127.0.0.1", () => {
   console.log(`Fake dev server running on port ${port}`);
 });

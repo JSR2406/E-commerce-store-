@@ -5,7 +5,7 @@ const jwt = require("jsonwebtoken");
 const crypto = require("node:crypto");
 
 process.env.NODE_ENV = "test";
-process.env.JWT_SECRET = "test-secret";
+process.env.JWT_SECRET = "synthetic-test-key-only-0123456789abcdef";
 process.env.CLIENT_ORIGIN = "http://localhost:5173";
 
 const store = {
@@ -22,7 +22,7 @@ const resetStore = () => {
   store.orders = [];
 };
 
-const createId = () => crypto.randomUUID();
+const createId = () => crypto.randomBytes(12).toString("hex");
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -346,13 +346,13 @@ for (const [relativePath, replacement] of Object.entries(modelPaths)) {
 
 const app = require("../app");
 
-const createToken = (id) => jwt.sign({ id }, process.env.JWT_SECRET);
+const { createToken } = require("../middleware/tokenPolicy");
 
 test.beforeEach(() => {
   resetStore();
 });
 
-test("auth, catalog, cart, and order flow works end to end", async () => {
+test("auth, catalog, cart and preview flow works without order writes", async () => {
   const registerResponse = await request(app).post("/api/auth/register").send({
     username: "demo-user",
     email: "demo@apparelartisan.dev",
@@ -432,30 +432,26 @@ test("auth, catalog, cart, and order flow works end to end", async () => {
   assert.equal(updateCartResponse.statusCode, 200);
   assert.equal(updateCartResponse.body.quantity, 3);
 
-  const orderResponse = await request(app)
-    .post("/api/orders")
-    .set("Authorization", `Bearer ${authToken}`)
-    .send({
-      shippingAddress: {
-        fullName: "Demo User",
-        street: "42 Market Street",
-        city: "Bengaluru",
-        state: "Karnataka",
-        zipCode: "560001",
-        country: "India",
-      },
-    });
+  const previewResponse = await request(app)
+    .post("/api/orders/preview")
+    .set("Authorization", "Bearer " + authToken)
+    .send({});
+  assert.equal(previewResponse.statusCode, 200);
+  assert.equal(previewResponse.body.subtotalCents,10200);
+  assert.equal(previewResponse.body.orderCreated,false);
+  assert.equal(previewResponse.body.paymentStatus,"not_requested");
+  assert.equal(previewResponse.body.totalDueCents,null);
+  assert.equal(store.orders.length,0);
+  assert.equal(store.cartItems[0].quantity,3);
 
-  assert.equal(orderResponse.statusCode, 201);
-  assert.equal(orderResponse.body.items.length, 1);
-  assert.equal(orderResponse.body.subtotal, 102);
+  const orderResponse = await request(app).post("/api/orders").set("Authorization","Bearer "+authToken).send({});
+  assert.equal(orderResponse.statusCode,503);
+  assert.equal(store.orders.length,0);
+  assert.equal(store.cartItems.length,1);
 
-  const orderListResponse = await request(app)
-    .get("/api/orders")
-    .set("Authorization", `Bearer ${authToken}`);
-
-  assert.equal(orderListResponse.statusCode, 200);
-  assert.equal(orderListResponse.body.length, 1);
+  const orderListResponse=await request(app).get("/api/orders").set("Authorization","Bearer "+authToken);
+  assert.equal(orderListResponse.statusCode,200);
+  assert.equal(orderListResponse.body.length,0);
 
   const rootResponse = await request(app).get("/");
   assert.equal(rootResponse.statusCode, 200);
@@ -485,3 +481,59 @@ test("admin guard rejects non-admin users", async () => {
   assert.equal(response.statusCode, 403);
 });
 
+
+
+test("checkout preview uses current server price and rejects client overrides",async()=>{
+  const alice=createUserRecord({username:"fixture-a",email:"fixture-a@example.invalid",password:"synthetic-pass"});
+  const bob=createUserRecord({username:"fixture-b",email:"fixture-b@example.invalid",password:"synthetic-pass"});
+  const product=createProductRecord({name:"Fixture",price:0.1,stockQuantity:4});
+  createCartItemRecord({user:alice._id,product:product._id,quantity:3});
+  createCartItemRecord({user:bob._id,product:product._id,quantity:1});
+  const auth="Bearer "+createToken(alice._id);
+  let result=await request(app).post("/api/orders/preview").set("Authorization",auth).send({});
+  assert.equal(result.body.subtotalCents,30);
+  product.price=0.2;
+  result=await request(app).post("/api/orders/preview").set("Authorization",auth).send({});
+  assert.equal(result.body.subtotalCents,60);
+  for(const body of [{subtotal:1},{user:bob._id},{shippingAddress:{}},{paymentStatus:"paid"}]){
+    assert.equal((await request(app).post("/api/orders/preview").set("Authorization",auth).send(body)).statusCode,400);
+  }
+  assert.equal(store.orders.length,0);
+  assert.equal(store.cartItems.length,2);
+  product.stockQuantity=2;
+  assert.equal((await request(app).post("/api/orders/preview").set("Authorization",auth).send({})).statusCode,409);
+  product.stockQuantity=5; product.price=0.123;
+  assert.equal((await request(app).post("/api/orders/preview").set("Authorization",auth).send({})).statusCode,409);
+});
+
+test("cart and historical orders are owner-scoped, malformed quantities rejected",async()=>{
+  const alice=createUserRecord({username:"fixture-a",email:"fixture-a@example.invalid",password:"synthetic-pass"});
+  const bob=createUserRecord({username:"fixture-b",email:"fixture-b@example.invalid",password:"synthetic-pass"});
+  const product=createProductRecord({name:"Fixture",price:20,stockQuantity:2});
+  const item=createCartItemRecord({user:bob._id,product:product._id,quantity:1});
+  const legacy=createOrderRecord({user:bob._id,items:[],shippingAddress:{},subtotal:0});
+  const auth="Bearer "+createToken(alice._id);
+  for(const quantity of [0,-1,1.5,"1",null,21]){
+    assert.equal((await request(app).post("/api/cart").set("Authorization",auth).send({productId:product._id,quantity})).statusCode,400);
+  }
+  assert.equal((await request(app).post("/api/cart").set("Authorization",auth).send({productId:product._id,quantity:3})).statusCode,409);
+  assert.equal((await request(app).put("/api/cart/"+item._id).set("Authorization",auth).send({quantity:1})).statusCode,404);
+  assert.equal((await request(app).delete("/api/cart/"+item._id).set("Authorization",auth)).statusCode,404);
+  assert.equal((await request(app).get("/api/orders/"+legacy._id).set("Authorization",auth)).statusCode,404);
+  assert.equal((await request(app).get("/api/orders").set("Authorization",auth)).body.length,0);
+  assert.equal((await request(app).get("/api/orders/"+legacy._id).set("Authorization","Bearer "+createToken(bob._id))).statusCode,200);
+});
+
+test("missing and invalid tokens fail closed, no client steering or payment writes",async()=>{
+  const user=createUserRecord({username:"fixture-a",email:"fixture-a@example.invalid",password:"synthetic-pass"});
+  assert.equal((await request(app).post("/api/orders/preview").send({})).statusCode,401);
+  for(const token of ["bad",jwt.sign({id:user._id},process.env.JWT_SECRET)]){
+    assert.equal((await request(app).post("/api/orders/preview").set("Authorization","Bearer "+token).send({})).statusCode,401);
+  }
+  const old=process.env.JWT_SECRET;
+  try {
+    process.env.JWT_SECRET="short";
+    assert.equal((await request(app).post("/api/orders/preview").set("Authorization","Bearer invalid").send({})).statusCode,503);
+  } finally { process.env.JWT_SECRET=old; }
+  assert.equal(store.orders.length,0);
+});

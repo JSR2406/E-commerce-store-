@@ -3,7 +3,7 @@ import { clearCart, removeCartItem, updateCartItem } from "../store/cartSlice";
 import QuantityStepper from "../components/QuantityStepper";
 import SectionHeading from "../components/SectionHeading";
 import { Link, useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import http from "../api/http";
 
 const formatMoney = (value) => `$${Number(value || 0).toFixed(2)}`;
@@ -13,17 +13,14 @@ export default function CartPage() {
   const navigate = useNavigate();
   const { user } = useSelector((state) => state.auth);
   const items = useSelector((state) => state.cart.items);
-  const [shippingAddress, setShippingAddress] = useState({
-    fullName: "",
-    street: "",
-    city: "",
-    state: "",
-    zipCode: "",
-    country: "India",
-  });
+  const [preview, setPreview] = useState(null);
+  const [pending, setPending] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  const cartSignature = items.map(item => `${item._id}:${item.quantity}`).sort().join("|");
+  useEffect(() => { setPreview(null); }, [cartSignature]);
 
   const subtotal = items.reduce((sum, item) => {
-    const price = item.product?.price || item.price || 0;
+    const price = item.product?.price ?? item.price ?? 0;
     return sum + price * item.quantity;
   }, 0);
 
@@ -34,9 +31,16 @@ export default function CartPage() {
       return;
     }
 
-    const { data } = await http.post("/orders", { shippingAddress });
-    await dispatch(clearCart());
-    navigate("/orders", { state: { orderId: data._id } });
+    setPending(true);
+    setPreviewError("");
+    setPreview(null);
+    try {
+      const { data } = await http.post("/orders/preview", {});
+      if (data.status !== "preview_only" || data.orderCreated !== false) throw new Error("Unexpected preview response");
+      setPreview({ ...data, cartSignature });
+    } catch (err) {
+      setPreviewError(err.response?.data?.message || "Preview unavailable. Review cart availability and try again.");
+    } finally { setPending(false); }
   };
 
   return (
@@ -44,7 +48,7 @@ export default function CartPage() {
       <SectionHeading
         eyebrow="Cart"
         title="Review your basket."
-        description="Adjust quantities, remove items, and send the current cart into checkout when you're ready."
+        description="Adjust quantities and preview server-owned catalog pricing. No order or payment is created."
       />
 
       <div className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
@@ -71,7 +75,7 @@ export default function CartPage() {
                   <h3 className="text-lg font-semibold text-sand-50">{item.product?.name || item.name}</h3>
                   <p className="mt-1 text-sm text-sand-300/70">{item.product?.category || "Guest item"}</p>
                   <p className="mt-2 text-sm text-sand-200/80">
-                    {formatMoney(item.product?.price || item.price)} each
+                    {formatMoney(item.product?.price ?? item.price)} each
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
@@ -97,66 +101,33 @@ export default function CartPage() {
           <h3 className="text-xl font-semibold text-sand-50">Summary</h3>
           <div className="mt-4 space-y-3 text-sm text-sand-200/80">
             <div className="flex items-center justify-between">
-              <span>Subtotal</span>
+              <span>Indicative cart subtotal</span>
               <span>{formatMoney(subtotal)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span>Shipping</span>
-              <span>Calculated at checkout</span>
+              <span>Not calculated in preview</span>
             </div>
           </div>
 
           <form onSubmit={checkout} className="mt-6 space-y-3">
-            <input
-              required
-              placeholder="Full name"
-              value={shippingAddress.fullName}
-              onChange={(event) => setShippingAddress({ ...shippingAddress, fullName: event.target.value })}
-              className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sand-50 outline-none"
-            />
-            <input
-              required
-              placeholder="Street address"
-              value={shippingAddress.street}
-              onChange={(event) => setShippingAddress({ ...shippingAddress, street: event.target.value })}
-              className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sand-50 outline-none"
-            />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <input
-                required
-                placeholder="City"
-                value={shippingAddress.city}
-                onChange={(event) => setShippingAddress({ ...shippingAddress, city: event.target.value })}
-                className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sand-50 outline-none"
-              />
-              <input
-                required
-                placeholder="State"
-                value={shippingAddress.state}
-                onChange={(event) => setShippingAddress({ ...shippingAddress, state: event.target.value })}
-                className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sand-50 outline-none"
-              />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <input
-                required
-                placeholder="Zip code"
-                value={shippingAddress.zipCode}
-                onChange={(event) => setShippingAddress({ ...shippingAddress, zipCode: event.target.value })}
-                className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sand-50 outline-none"
-              />
-              <input
-                required
-                placeholder="Country"
-                value={shippingAddress.country}
-                onChange={(event) => setShippingAddress({ ...shippingAddress, country: event.target.value })}
-                className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sand-50 outline-none"
-              />
-            </div>
-            <button className="w-full rounded-full bg-ember-500 px-5 py-3 text-sm font-semibold text-white">
-              Place order
+            <p className="text-sm text-sand-200/80">Review-only estimate. No payment details or address are required.</p>
+            <button disabled={pending || items.length === 0} className="w-full rounded-full bg-ember-500 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+              {pending ? "Checking catalog..." : "Preview checkout"}
             </button>
           </form>
+          {previewError && <p role="alert" className="mt-3 text-sm text-red-300">{previewError}</p>}
+          {preview && preview.cartSignature === cartSignature && (
+            <section aria-live="polite" className="mt-4 space-y-2 rounded-xl border border-white/10 p-3 text-sm">
+              <h4 className="font-semibold">Server-priced preview</h4>
+              {preview.items.map((line) => (
+                <p key={line.productId}>{line.name} × {line.quantity}: {formatMoney(line.lineTotalCents / 100)}</p>
+              ))}
+              <p>Catalog subtotal: {formatMoney(preview.subtotalCents / 100)} {preview.currency}</p>
+              <p>Shipping and tax: not calculated. Total due: unavailable.</p>
+              <p>No order placed, stock reserved or payment requested.</p>
+            </section>
+          )}
 
           <button
             onClick={() => dispatch(clearCart())}

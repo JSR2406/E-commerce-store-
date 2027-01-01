@@ -2,6 +2,7 @@ const express = require("express");
 const CartItem = require("../models/CartItem");
 const Product = require("../models/Product");
 const { protect } = require("../middleware/authMiddleware");
+const { objectIdValid, quantityValid, onlyFields, available, MAX_LINES } = require("../services/checkoutPreview");
 
 const router = express.Router();
 
@@ -10,8 +11,9 @@ const populateCart = (query) => query.populate("product", "name price imageUrl c
 router.get("/", protect, async (req, res, next) => {
   try {
     const cart = await populateCart(
-      CartItem.find({ user: req.user._id }).sort({ updatedAt: -1 })
+      CartItem.find({ user: req.user._id }).sort({ updatedAt: -1 }).limit(MAX_LINES + 1)
     );
+    if (cart.length > MAX_LINES) return res.status(409).json({ message: "Cart exceeds preview limit" });
     res.json(cart);
   } catch (error) {
     next(error);
@@ -20,9 +22,10 @@ router.get("/", protect, async (req, res, next) => {
 
 router.post("/", protect, async (req, res, next) => {
   try {
+    if (!onlyFields(req.body, ["productId", "quantity"])) return res.status(400).json({ message: "Invalid cart fields" });
     const { productId, quantity = 1 } = req.body;
 
-    if (!productId || quantity < 1) {
+    if (!objectIdValid(productId) || !quantityValid(quantity)) {
       return res.status(400).json({ message: "productId and a positive quantity are required" });
     }
 
@@ -32,7 +35,8 @@ router.post("/", protect, async (req, res, next) => {
     }
 
     const current = await CartItem.findOne({ user: req.user._id, product: productId });
-    const nextQuantity = Math.min((current?.quantity || 0) + Number(quantity), product.stockQuantity);
+    const nextQuantity = (current?.quantity || 0) + quantity;
+    if (!available(nextQuantity, product.stockQuantity)) return res.status(409).json({ message: "Cart quantity exceeds current availability" });
 
     const cartItem = await CartItem.findOneAndUpdate(
       { user: req.user._id, product: productId },
@@ -49,8 +53,9 @@ router.post("/", protect, async (req, res, next) => {
 
 router.put("/:itemId", protect, async (req, res, next) => {
   try {
+    if (!objectIdValid(req.params.itemId) || !onlyFields(req.body, ["quantity"])) return res.status(400).json({message:"Invalid cart fields"});
     const { quantity } = req.body;
-    if (quantity < 1) {
+    if (!quantityValid(quantity)) {
       return res.status(400).json({ message: "Quantity must be at least 1" });
     }
 
@@ -64,7 +69,8 @@ router.put("/:itemId", protect, async (req, res, next) => {
       return res.status(404).json({ message: "Product not found" });
     }
 
-    cartItem.quantity = Math.min(Number(quantity), product.stockQuantity);
+    if (!available(quantity, product.stockQuantity)) return res.status(409).json({ message:"Cart quantity exceeds current availability" });
+    cartItem.quantity = quantity;
     await cartItem.save();
     await cartItem.populate("product", "name price imageUrl category stockQuantity rating");
     res.json(cartItem);
@@ -75,6 +81,7 @@ router.put("/:itemId", protect, async (req, res, next) => {
 
 router.delete("/:itemId", protect, async (req, res, next) => {
   try {
+    if (!objectIdValid(req.params.itemId)) return res.status(400).json({message:"Invalid cart item ID"});
     const deleted = await CartItem.findOneAndDelete({ _id: req.params.itemId, user: req.user._id });
     if (!deleted) {
       return res.status(404).json({ message: "Cart item not found" });

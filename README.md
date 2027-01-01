@@ -12,7 +12,8 @@ Full-stack e-commerce scaffold built from the course brief and lesson notes.
 - user registration and login
 - public product catalog and product detail pages
 - authenticated cart management
-- simulated frontend order history
+- owner-scoped historical order reads, labelled unverified payment status
+- server-priced cart estimate preview only; order placement and payment disabled
 - admin product management and dashboard
 
 ## Getting Started
@@ -29,14 +30,14 @@ Full-stack e-commerce scaffold built from the course brief and lesson notes.
 
 ## Environment
 
-- `server/.env` needs `MONGODB_URI`, `JWT_SECRET`, and optionally `CLIENT_ORIGIN`
+- `server/.env` needs `MONGODB_URI` and a fresh high-entropy `JWT_SECRET` (minimum 32 characters); old authentication tokens require sign-in again; optional `CLIENT_ORIGIN` is exact origin only
 - `client/.env` can set `VITE_API_BASE_URL` if the API is not on `http://localhost:5000/api`
 
 ## Render Deploy
 
 - Use [`render.yaml`](./render.yaml) for the backend API service on Render.
 - Set `MONGODB_URI` in the Render dashboard during Blueprint creation.
-- The frontend is configured to use `https://apparel-artisan-api.onrender.com/api` by default, and you can override it with `VITE_API_BASE_URL` for local or alternate deployments.
+- The frontend defaults to same-origin `/api` (loopback Vite proxy for development). A remote API URL is opt-in via `VITE_API_BASE_URL`; do not use an actual customer database for staging.
 
 ## Engineering review
 
@@ -47,6 +48,6 @@ Full-stack e-commerce scaffold built from the course brief and lesson notes.
 | Course and asset acknowledgements | [`ATTRIBUTIONS.md`](ATTRIBUTIONS.md) |
 | Deployment configuration | [`render.yaml`](render.yaml) |
 
-Review product, cart and order contracts with sample data. Retain course attribution; avoid real payments or customer data in tests.
+Review product, cart and order contracts with sample data. The checkout is a non-reserving, server-priced preview; order placement and payment remain blocked. See [checkout preview boundary](docs/CHECKOUT_PREVIEW.md). Retain course attribution; avoid real payments or customer data in tests.
 
 For code review, open a scoped [issue](https://github.com/JSR2406/E-commerce-store-/issues) or [pull request](https://github.com/JSR2406/E-commerce-store-/pulls) with a reproducible case and the relevant verification result.

@@ -1,6 +1,14 @@
 const express = require("express");
 const Product = require("../models/Product");
 const { protect, admin } = require("../middleware/authMiddleware");
+const { onlyFields, priceCents } = require("../services/checkoutPreview");
+const productFields=["name","description","price","imageUrl","category","stockQuantity","artist","sizes","colors","rating","numReviews","isFeatured"];
+function validProductFields(body) {
+  if (!onlyFields(body,productFields)) return false;
+  try { if (body.price !== undefined) priceCents(body.price); } catch { return false; }
+  if (body.stockQuantity !== undefined && (!Number.isSafeInteger(body.stockQuantity) || body.stockQuantity<0 || body.stockQuantity>1000000)) return false;
+  return true;
+}
 
 const router = express.Router();
 
@@ -16,11 +24,14 @@ router.get("/", async (req, res, next) => {
     } = req.query;
 
     const filter = {};
+    if (typeof q !== "string" || q.length > 100 || (category !== undefined && typeof category !== "string")) return res.status(400).json({message:"Invalid filter"});
+    if (!["-createdAt","createdAt","price","-price","name","-name","rating","-rating"].includes(sort)) return res.status(400).json({message:"Invalid sort"});
     if (q) {
+      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.$or = [
-        { name: { $regex: q, $options: "i" } },
-        { description: { $regex: q, $options: "i" } },
-        { artist: { $regex: q, $options: "i" } },
+        { name: { $regex: escaped, $options: "i" } },
+        { description: { $regex: escaped, $options: "i" } },
+        { artist: { $regex: escaped, $options: "i" } },
       ];
     }
 
@@ -78,6 +89,7 @@ router.get("/:id", async (req, res, next) => {
 
 router.post("/", protect, admin, async (req, res, next) => {
   try {
+    if (!validProductFields(req.body) || req.body.price === undefined || req.body.stockQuantity === undefined) return res.status(400).json({message:"Invalid product fields"});
     const product = await Product.create(req.body);
     res.status(201).json(product);
   } catch (error) {
@@ -92,6 +104,7 @@ router.put("/:id", protect, admin, async (req, res, next) => {
       return res.status(404).json({ message: "Product not found" });
     }
 
+    if (!validProductFields(req.body)) return res.status(400).json({message:"Invalid product fields"});
     Object.assign(product, req.body);
     const updated = await product.save();
     res.json(updated);

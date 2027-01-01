@@ -1,6 +1,5 @@
 const express = require("express");
 const cors = require("cors");
-const morgan = require("morgan");
 const fs = require("node:fs");
 const path = require("node:path");
 const { notFound, errorHandler } = require("./middleware/errorMiddleware");
@@ -25,21 +24,19 @@ app.use(
       }
 
       if (
-        allowedOrigins.has(origin) ||
-        origin.endsWith(".vercel.app") ||
-        origin.endsWith(".vercel.dev")
+        allowedOrigins.has(origin)
       ) {
         callback(null, true);
         return;
       }
 
-      callback(new Error(`Origin not allowed: ${origin}`));
+      callback(new Error("Origin not allowed"));
     },
     credentials: true,
   })
 );
-app.use(express.json());
-app.use(morgan("dev"));
+app.use(express.json({ limit: "32kb" }));
+app.use((req,res,next)=>{res.set("Cache-Control","no-store");next();});
 
 app.use("/api/auth", authRoutes);
 app.use("/api/products", productRoutes);

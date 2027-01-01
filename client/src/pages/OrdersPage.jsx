@@ -1,47 +1,39 @@
-import { mockOrders } from "../mockData/orders";
+import { useEffect, useState } from "react";
+import { useSelector } from "react-redux";
+import http from "../api/http";
 import SectionHeading from "../components/SectionHeading";
 
 export default function OrdersPage() {
+  const { user } = useSelector((state) => state.auth);
+  const [orders,setOrders] = useState([]);
+  const [status,setStatus] = useState("idle");
+  useEffect(() => {
+    setOrders([]);
+    if (!user) return;
+    let active=true;
+    setStatus("loading");
+    http.get("/orders").then(({data})=>{
+      if(active){setOrders(Array.isArray(data)?data:[]);setStatus("ready");}
+    }).catch(()=>{if(active)setStatus("error");});
+    return ()=>{active=false;};
+  },[user?._id]);
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <SectionHeading
-        eyebrow="Orders"
-        title="Simulated order history."
-        description="This page mirrors the lesson brief with frontend-only mock order data."
-      />
-
-      <div className="space-y-4">
-        {mockOrders.map((order) => (
-          <section key={order._id} className="soft-panel rounded-[2rem] p-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <p className="text-xs uppercase tracking-[0.35em] text-sand-300/70">{order._id}</p>
-                <h3 className="mt-2 text-xl font-semibold text-sand-50">{order.status}</h3>
-                <p className="mt-1 text-sm text-sand-300/70">
-                  {new Date(order.orderDate).toLocaleDateString(undefined, {
-                    year: "numeric",
-                    month: "long",
-                    day: "numeric",
-                  })}
-                </p>
-              </div>
-              <p className="text-2xl font-semibold text-sand-50">${order.totalAmount.toFixed(2)}</p>
-            </div>
-
-            <div className="mt-5 grid gap-3">
-              {order.items.map((item) => (
-                <div key={item.productId} className="flex items-center justify-between border-t border-white/8 pt-3 text-sm">
-                  <span className="text-sand-50">
-                    {item.name} x {item.quantity}
-                  </span>
-                  <span className="text-sand-300/70">${item.price.toFixed(2)}</span>
-                </div>
-              ))}
-            </div>
-          </section>
-        ))}
-      </div>
+      <SectionHeading eyebrow="Orders" title="Your historical order records"
+        description="New order placement is disabled. Historical records do not establish payment confirmation." />
+      {!user ? <p>Sign in to view your own historical records.</p>
+        : status==="loading" ? <p>Loading...</p>
+        : status==="error" ? <p role="alert">Order history unavailable.</p>
+        : <div className="space-y-4">
+          {orders.length===0 && <p>No historical records were returned.</p>}
+          {orders.map(order=><section key={order._id} className="soft-panel rounded-[2rem] p-6">
+            <p>{order._id}</p>
+            <h3>Recorded legacy status: {order.status}</h3>
+            <p>Payment status: unverified</p>
+            <p>Recorded subtotal: {Number(order.subtotal).toFixed(2)} USD</p>
+            {(order.items||[]).map((item,index)=><p key={index}>{item.name} × {item.quantity}</p>)}
+          </section>)}
+        </div>}
     </div>
   );
 }
-

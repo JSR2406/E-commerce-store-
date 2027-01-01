@@ -1,7 +1,8 @@
-const jwt = require("jsonwebtoken");
+const { verifyToken, secret } = require("./tokenPolicy");
 const User = require("../models/User");
 
 const protect = async (req, res, next) => {
+  if (!secret()) return res.status(503).json({ message: "Authentication unavailable" });
   const header = req.headers.authorization;
 
   if (!header || !header.startsWith("Bearer ")) {
@@ -10,8 +11,8 @@ const protect = async (req, res, next) => {
 
   try {
     const token = header.split(" ")[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(decoded.id).select("-password");
+    const userId = verifyToken(token);
+    const user = await User.findById(userId).select("-password");
 
     if (!user) {
       return res.status(401).json({ message: "Not authorized, user not found" });

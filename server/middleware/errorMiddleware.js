@@ -1,42 +1,9 @@
-const notFound = (req, res, next) => {
-  const error = new Error(`Not found - ${req.originalUrl}`);
-  res.status(404);
-  next(error);
+const notFound=(req,res)=>res.status(404).json({message:"Resource not found"});
+const errorHandler=(err,req,res,next)=>{
+  if (err.type==="entity.too.large") return res.status(413).json({message:"Request too large"});
+  if (err.type==="entity.parse.failed" || err.name==="CastError" || err.name==="ValidationError")
+    return res.status(400).json({message:"Invalid request"});
+  if (err.code===11000) return res.status(409).json({message:"Duplicate record"});
+  return res.status(500).json({message:"Request failed"});
 };
-
-const errorHandler = (err, req, res, next) => {
-  const statusCode = res.statusCode === 200 ? 500 : res.statusCode;
-
-  const response = {
-    message: err.message,
-  };
-
-  if (process.env.NODE_ENV !== "production") {
-    response.stack = err.stack;
-  }
-
-  if (err.name === "CastError") {
-    res.status(400).json({ message: "Invalid resource id" });
-    return;
-  }
-
-  if (err.code === 11000) {
-    const field = Object.keys(err.keyValue || {})[0] || "field";
-    res.status(400).json({ message: `Duplicate field value entered for ${field}` });
-    return;
-  }
-
-  if (err.name === "ValidationError") {
-    res.status(400).json({
-      message: Object.values(err.errors)
-        .map((item) => item.message)
-        .join(", "),
-    });
-    return;
-  }
-
-  res.status(statusCode).json(response);
-};
-
-module.exports = { notFound, errorHandler };
-
+module.exports={notFound,errorHandler};

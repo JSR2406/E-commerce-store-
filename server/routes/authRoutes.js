@@ -1,18 +1,22 @@
 const express = require("express");
-const jwt = require("jsonwebtoken");
+const { createToken, secret } = require("../middleware/tokenPolicy");
+const { onlyFields } = require("../services/checkoutPreview");
 const User = require("../models/User");
 const { protect } = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
-const createToken = (id) =>
-  jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: "30d" });
+const validText=(value,min,max)=>typeof value==="string" && value.length>=min && value.length<=max;
+const validEmail=value=>validText(value,3,254) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
 router.post("/register", async (req, res, next) => {
   try {
+    if (!secret()) return res.status(503).json({message:"Authentication unavailable"});
+    if (!onlyFields(req.body,["username","email","password","firstName","lastName"])) return res.status(400).json({message:"Invalid registration"});
     const { username, email, password, firstName, lastName } = req.body;
 
-    if (!username || !email || !password) {
+    if (!validText(username,3,64) || !validEmail(email) || !validText(password,8,72) ||
+        (firstName !== undefined && !validText(firstName,0,64)) || (lastName !== undefined && !validText(lastName,0,64))) {
       return res.status(400).json({ message: "username, email, and password are required" });
     }
 
@@ -45,9 +49,11 @@ router.post("/register", async (req, res, next) => {
 
 router.post("/login", async (req, res, next) => {
   try {
+    if (!secret()) return res.status(503).json({message:"Authentication unavailable"});
+    if (!onlyFields(req.body,["email","password"])) return res.status(400).json({message:"Invalid login"});
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (!validEmail(email) || !validText(password,1,72)) {
       return res.status(400).json({ message: "email and password are required" });
     }
 
@@ -76,6 +82,14 @@ router.get("/me", protect, async (req, res) => {
 
 router.put("/me", protect, async (req, res, next) => {
   try {
+    if (!onlyFields(req.body,["username","email","password","firstName","lastName"]) ||
+        (req.body.username !== undefined && !validText(req.body.username,3,64)) ||
+        (req.body.email !== undefined && !validEmail(req.body.email)) ||
+        (req.body.password !== undefined && !validText(req.body.password,8,72)) ||
+        (req.body.firstName !== undefined && !validText(req.body.firstName,0,64)) ||
+        (req.body.lastName !== undefined && !validText(req.body.lastName,0,64))) {
+      return res.status(400).json({message:"Invalid profile fields"});
+    }
     const user = await User.findById(req.user._id);
     if (!user) {
       return res.status(404).json({ message: "User not found" });

@@ -17,6 +17,8 @@ const cartItemSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 1,
+      max: 20,
+      validate: Number.isSafeInteger,
       default: 1,
     },
   },

@@ -21,3 +21,14 @@ test("malformed, fractional, stale and duplicate cart values fail closed",()=>{
   assert.equal(priceCents(0),0);
   assert.equal(priceCents(1.23),123);
 });
+
+test("corrupt rows and case-variant duplicate catalog IDs fail closed", () => {
+  for (const row of [null, undefined, [], 0, "invalid"]) {
+    assert.throws(() => buildPreview([row]), err => err instanceof PreviewError && err.status === 409);
+  }
+  assert.throws(() => buildPreview([
+    {product: fixture, quantity: 1},
+    {product: {...fixture, _id: fixture._id.toUpperCase()}, quantity: 1}
+  ]), err => err instanceof PreviewError && err.status === 409);
+  assert.equal(buildPreview([{product: {...fixture, _id: fixture._id.toUpperCase()}, quantity: 1}]).items[0].productId, fixture._id);
+});

@@ -537,3 +537,13 @@ test("missing and invalid tokens fail closed, no client steering or payment writ
   } finally { process.env.JWT_SECRET=old; }
   assert.equal(store.orders.length,0);
 });
+
+test("catalog rejects malformed and excessive pagination and invalid product IDs", async () => {
+  for (const query of ["page=0", "page=-1", "page=1.5", "page=1e3", "page=10001", "limit=0", "limit=51", "limit=2.1", "page=1&page=2", "featured=maybe", "category=" + "c".repeat(101)]) {
+    assert.equal((await request(app).get("/api/products?" + query)).statusCode, 400, query);
+  }
+  const result = await request(app).get("/api/products?page=2&limit=50");
+  assert.equal(result.statusCode, 200);
+  assert.equal(result.body.page, 2);
+  assert.equal((await request(app).get("/api/products/not-an-object-id")).statusCode, 400);
+});

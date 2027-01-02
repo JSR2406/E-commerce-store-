@@ -46,8 +46,11 @@ function buildPreview(cartItems) {
   const items = [];
   let subtotalCents = 0;
   for (const line of cartItems) {
+    if (!line || typeof line !== "object" || Array.isArray(line))
+      throw new PreviewError("Cart has an unavailable or duplicate product", 409);
     const product = line.product;
-    const id = product && String(product._id);
+    const rawId = product && String(product._id);
+    const id = typeof rawId === "string" ? rawId.toLowerCase() : rawId;
     if (!product || !objectIdValid(id) || seen.has(id) || typeof product.name !== "string")
       throw new PreviewError("Cart has an unavailable or duplicate product", 409);
     seen.add(id);
